@@ -25,8 +25,7 @@
   const canvas = document.getElementById("portrait");
   const ctx = canvas.getContext("2d");
   const music = document.getElementById("background-music");
-  const MUSIC_START_SECONDS = 12;
-  const MUSIC_PLAY_DURATION_MS = 30000;
+  const MUSIC_START_SECONDS = 12;   // keep in step with "#t=12" on the audio's src in index.html
 
   // localStorage can throw (blocked cookies, some private modes); the theme is just a nicety.
   const storage = {
@@ -53,10 +52,8 @@
   let musicReadyToStart = false;
   let musicStarted = false;
   let musicStartPending = false;
-  let musicStopTimer = null;
-  let musicDurationElapsed = false;
-  let lastSlideShown = false;
-  let musicStopped = false;
+  let musicEnded = false;
+  let revealSeconds = REVEAL_SECONDS;   // slideshow photos get a shorter reveal to fit their time
 
   // Mouse: raw position, a smoothed position that glides after it, and a 0..1
   // "presence" that fades in and out so the effect never pops.
@@ -88,7 +85,7 @@
 
   // ---------- Layout: the portrait framed inside the window ----------
   function build() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);   // most phones are 3×; less looks soft
     const W = window.innerWidth, H = window.innerHeight;
     canvas.width = W * dpr; canvas.height = H * dpr;
     canvas.style.width = W + "px"; canvas.style.height = H + "px";
@@ -102,11 +99,20 @@
     // Portrait fills the frame height and runs off the bottom edge, like a film close-up.
     const imgAspect = image.width / image.height;
     const landscapePhoto = imgAspect > 1;
-    const portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
+    const wideScreen = W >= H;
+    // On a phone held upright, a landscape photo fitted to the width is a thin strip of tiny,
+    // blurry characters, so show it taller and let its sides run off the screen instead.
+    const portraitH = wideScreen ? stage.h * (landscapePhoto ? 1.0 : 1.1)
+      : landscapePhoto ? Math.min(stage.h * 0.55, (stage.w * 1.7) / imgAspect)
+      : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
     rows = clamp(Math.round(portraitH / CHAR_SIZE), 50, 180);
     cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
     cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
-    offsetX = stage.x + (stage.w - cols * cellW) / 2;
+    // A photo wider than the screen is centred on the face (without leaving gaps at the sides).
+    const photoW = cols * cellW, faceX = settings.face ? settings.face.x : 0.5;
+    offsetX = stage.x + (photoW > stage.w
+      ? clamp(stage.w / 2 - faceX * photoW, stage.w - photoW, 0)
+      : (stage.w - photoW) / 2);
     offsetY = W >= H ? stage.y + stage.h * 0.04 : stage.y + (stage.h - rows * cellH) / 2;
     mouseRadius = Math.max(100, stage.h * 0.16);
 
@@ -188,7 +194,7 @@
         cell.hair = fd > 1 && lum < 0.33 && !onBody ? clamp((fd - 1) * 1.4, 0, 1) * smooth(fcy - face.h * rows, rows * 0.7, r) : 0;
         cell.body = r / rows;   // 0 at the top → 1 at the bottom (used for breathing)
         // Reveal from the face outwards, with a little randomness.
-        cell.delay = 0.4 + clamp(fd / 3.2, 0, 1) * (REVEAL_SECONDS - 1.2) + hash(c, r) * 0.6;
+        cell.delay = 0.4 + clamp(fd / 3.2, 0, 1) * (revealSeconds - 1.2) + hash(c, r) * 0.6;
         cell.seed = hash(r, c, 7);
         if (inHand && fingers.length) {
           // Find the nearest finger line (distance in character heights) and how far along it we are.
@@ -245,7 +251,8 @@
       const i = r * cols + c;
       if (bgMask[i]) { dist[i] = 0; queue.push(i); }
       else {
-        const verticalEdge = landscapePhoto ? FEATHER : Math.min(r + 1, rows - r);
+        // A landscape photo on an upright phone shows its top and bottom edges, so soften those too.
+        const verticalEdge = landscapePhoto && wideScreen ? FEATHER : Math.min(r + 1, rows - r);
         const edge = Math.min(c + 1, cols - c, verticalEdge);
         if (edge < FEATHER) { dist[i] = edge; queue.push(i); }
       }
@@ -330,7 +337,7 @@
           sPhase: hash(strand, 1) * 6.283, sSpeed: 0.6 + hash(strand, 2) * 0.8,
           // Flyaways always catch the wind, more on the windward side.
           sAmp: (0.7 + hash(strand, 3) * 0.8) * (0.4 + 0.6 * smooth(face.x - 0.05, face.x + 0.3, c / cols)),
-          delay: 0.4 + (REVEAL_SECONDS - 1.2) + hash(c, r) * 0.6, seed: hash(r, c, 7),
+          delay: 0.4 + (revealSeconds - 1.2) + hash(c, r) * 0.6, seed: hash(r, c, 7),
         });
       }
     }
@@ -428,11 +435,11 @@
     // then keeps a slow drift and gentle push-in.
     const face = settings.face || { x: 0.5, y: 0.35 };
     const eyeY = eyes.length ? eyes[0].cy / rows : face.y;
-    const intro = easeOut(t / (REVEAL_SECONDS + 1.6));
+    const intro = easeOut(t / (revealSeconds + 1.6));
     const fx = offsetX + face.x * cols * cellW;
     const fy = offsetY + (eyeY + (face.y - eyeY) * intro) * rows * cellH;
     const zoom = (1 + (1 - intro) * 0.9 * motion) *
-                 (1 + motion * 0.05 * smooth(REVEAL_SECONDS, REVEAL_SECONDS + 5, t) * (0.5 - 0.5 * Math.cos(t * 0.14)));
+                 (1 + motion * 0.05 * smooth(revealSeconds, revealSeconds + 5, t) * (0.5 - 0.5 * Math.cos(t * 0.14)));
     const driftX = Math.sin(t * 0.21) * 8 * motion, driftY = Math.cos(t * 0.17) * 5 * motion;
     const breathe = Math.sin(t * 1.25) * motion;  // ~12 breaths a minute
     ctx.save();
@@ -666,7 +673,9 @@
   // Finishing touches over the whole frame: vignette, film grain, fade from black.
   function drawLens(t, dark) {
     const S = stage, cx = S.x + S.w / 2, cy = S.y + S.h / 2;
-    const vig = ctx.createRadialGradient(cx, cy, S.h * 0.45, cx, cy, S.w * 0.66);
+    // Inner radius from the short side, outer from the long side. (Using height and width
+    // directly flipped the vignette on upright phones: it darkened the face, not the corners.)
+    const vig = ctx.createRadialGradient(cx, cy, Math.min(S.w, S.h) * 0.45, cx, cy, Math.max(S.w, S.h) * 0.66);
     vig.addColorStop(0, "rgba(0,0,0,0)");
     vig.addColorStop(1, dark ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.25)");
     ctx.fillStyle = vig;
@@ -705,7 +714,8 @@
     }
   }
 
-  // opts: { settings, keepBackground, onLoad, onError(reason) }, reason = "missing" | "blocked"
+  // opts: { settings, keepBackground, revealSeconds, onLoad, onError(reason) },
+  // reason = "missing" | "blocked"
   function load(src, opts = {}) {
     const token = ++loadToken;
     const img = new Image();
@@ -719,6 +729,7 @@
       image = img;
       preservePhotoBackground = !!opts.keepBackground;
       if (opts.settings) settings = opts.settings;
+      revealSeconds = opts.revealSeconds || REVEAL_SECONDS;
       startTime = performance.now();
       build();
       if (opts.onLoad) opts.onLoad();
@@ -740,28 +751,32 @@
          Put it in this site's <b>data</b> folder, or drop a photo onto this page.`);
   }
 
-  function startMusic() {
-    if (!music || !musicReadyToStart || musicStarted || musicStartPending || musicStopped) return;
-    musicStartPending = true;
+  // ---------- Music: the song is the slideshow's clock ----------
+  // Each photo gets an equal share of the song after the start offset, so the last photo plays
+  // out with the end of the song. 0 while the song's length isn't known.
+  function songSecondsPerSlide() {
+    if (!music || !slides.length || !Number.isFinite(music.duration) || music.duration <= MUSIC_START_SECONDS) return 0;
+    return (music.duration - MUSIC_START_SECONDS) / slides.length;
+  }
+  const songIsPlaying = () => musicStarted && !music.paused && !musicEnded;
 
-    const onMusicStarted = () => {
-      musicStarted = true;
-      musicStartPending = false;
-      musicStopTimer = setTimeout(() => {
-        musicDurationElapsed = true;
-        if (lastSlideShown) stopMusic();
-      }, MUSIC_PLAY_DURATION_MS);
-    };
+  function startMusic() {
+    if (!music || !musicReadyToStart || musicStarted || musicStartPending || musicEnded) return;
+    musicStartPending = true;
 
     // Phones only allow sound when play() runs right inside a tap, so never wait for the file
     // to load first. If its length isn't known yet, the "#t=12" on the audio's src in
-    // index.html makes it start at 00:12 anyway.
+    // index.html makes it start at 00:12 anyway. If the photos already moved on without
+    // sound (the first try was refused), start the song at the current photo's part.
     if (music.readyState >= 1) {
-      const duration = music.duration;
-      music.currentTime = Number.isFinite(duration) && duration > MUSIC_START_SECONDS
-        ? MUSIC_START_SECONDS
-        : 0;
+      const per = songSecondsPerSlide();
+      music.currentTime = per ? MUSIC_START_SECONDS + Math.max(slideIndex, 0) * per : 0;
     }
+    const onMusicStarted = () => {
+      musicStarted = true;
+      musicStartPending = false;
+      clearTimeout(slideTimer);   // the song moves the photos on from here
+    };
     const playback = music.play();
     if (!playback) {
       onMusicStarted();
@@ -773,23 +788,21 @@
     });
   }
 
-  function stopMusic() {
-    if (!music || musicStopped) return;
-    clearTimeout(musicStopTimer);
-    music.pause();
-    musicStarted = false;
-    musicStartPending = false;
-    musicStopped = true;
+  // Move to the photo whose part of the song is playing now.
+  function syncSlidesToSong() {
+    const per = songSecondsPerSlide();
+    if (!slideshowEnabled || !slideReady || calib || !songIsPlaying() || !per) return;
+    const due = Math.min(slides.length - 1, Math.floor((music.currentTime - MUSIC_START_SECONDS) / per));
+    if (due > slideIndex) showSlide(slideIndex + 1);
   }
 
   if (music) {
-    music.addEventListener("timeupdate", () => {
-      if (musicStarted && !(lastSlideShown && musicDurationElapsed) && Number.isFinite(music.duration) &&
-          music.duration > MUSIC_START_SECONDS &&
-          music.currentTime >= music.duration - 0.25) {
-        music.currentTime = MUSIC_START_SECONDS;
-      }
-    });
+    music.addEventListener("timeupdate", syncSlidesToSong);
+    music.addEventListener("play", () => clearTimeout(slideTimer));
+    // Paused by the phone (a call, the app in the background) or the song ended before the
+    // photos did: keep the photos going by the clock.
+    music.addEventListener("pause", scheduleNextSlide);
+    music.addEventListener("ended", () => { musicEnded = true; scheduleNextSlide(); });
     music.addEventListener("error", () => console.error("Could not load the background music.", music.error));
     // Retry on later taps if the first try was refused. "click", not "pointerdown": a finger
     // touching down doesn't count as permission to play sound on phones.
@@ -823,10 +836,12 @@
   const CALIB_STEPS = ["the centre of the eye on the <b>left</b> of the screen",
                        "the centre of the eye on the <b>right</b> of the screen",
                        "the <b>bottom of the chin</b>"];
+  let resumeSongAfterCalib = false;
   function startCalib() {
     if (!image) return;
-    clearTimeout(slideTimer);   // hold this photo until set-up is closed
+    clearTimeout(slideTimer);   // hold this photo (and the song) until set-up is closed
     calib = { pts: [] };
+    if (songIsPlaying()) { resumeSongAfterCalib = true; music.pause(); }
     startTime = performance.now() - 60000;   // skip the intro so the camera stands still
     showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <i>(Esc to cancel)</i>`);
   }
@@ -859,6 +874,7 @@
   function endCalib() {
     calib = null;
     showToast("");
+    if (resumeSongAfterCalib) { resumeSongAfterCalib = false; music.play().catch(() => {}); }
     scheduleNextSlide();   // the slideshow carries on
   }
 
@@ -916,18 +932,20 @@
     startMusic();
   }
 
-  function finishSequence() {
-    lastSlideShown = true;
-    if (musicDurationElapsed) stopMusic();
-  }
+  // Seconds each photo is on screen: its share of the song, or PORTRAIT_SLIDE_DURATION_MS
+  // until the song's length is known.
+  const secondsPerSlide = () => songSecondsPerSlide() || (window.PORTRAIT_SLIDE_DURATION_MS || 5000) / 1000;
 
   function showSlide(index) {
+    clearTimeout(slideTimer);
     slideIndex = index;
     slideReady = false;
     const slide = slides[index];
     load(slide.src, {
       settings: slide.settings,
       keepBackground: slide.keepBackground,
+      // A shorter reveal, so the photo is clear for most of its time on screen.
+      revealSeconds: clamp(secondsPerSlide() * 0.45, 1.5, REVEAL_SECONDS),
       onLoad: () => {
         slideReady = true;
         startMusicOnce();
@@ -939,8 +957,6 @@
           showBlockedNotice();
         } else if (index < slides.length - 1) {
           showSlide(index + 1);   // skip a missing photo
-        } else {
-          finishSequence();
         }
       },
     });
@@ -948,10 +964,10 @@
 
   function scheduleNextSlide() {
     clearTimeout(slideTimer);
-    if (!slideshowEnabled || !slideReady) return;
-    if (slideIndex >= slides.length - 1) { finishSequence(); return; }
-    if (calib) return;   // paused during set-up; endCalib() carries on
-    slideTimer = setTimeout(() => showSlide(slideIndex + 1), window.PORTRAIT_SLIDE_DURATION_MS || 5000);
+    if (!slideshowEnabled || !slideReady || calib || slideIndex >= slides.length - 1) return;
+    if (songIsPlaying() && songSecondsPerSlide()) { syncSlidesToSong(); return; }   // the song moves them on
+    // No sound (refused, paused or over): move on by the clock at the same pace.
+    slideTimer = setTimeout(() => showSlide(slideIndex + 1), secondsPerSlide() * 1000);
   }
 
   function begin() {

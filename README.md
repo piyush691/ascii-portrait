@@ -23,13 +23,13 @@ Original project by [@aiwithaarzoo](https://github.com/aiwithaarzoo/animated-ASC
    Double-clicking `index.html` doesn't work for the photos in `data/`: browsers won't let a
    page opened as a file read a photo's pixels, so the page shows a message instead. Dropping a
    photo onto the page, or an embedded `my-portrait.js` (section 2), works without a server.
-3. The page cycles through `data/photo-1.jpg` to `data/photo-7.jpg` in order, changing every
-   5 seconds, and stays on the last photo. Each photo has its own eye and face positions.
-   The sequence and delay are configurable in `portrait.js`.
-   The page opens on a **Tap to start** screen (browsers only play sound after a tap; edit its
-   text in `index.html`). The tap starts the photos and the background song together: the song
-   starts at 00:12, plays for at least 30 seconds, and stops once the last photo is displayed.
-4. To redo a photo's eye positions, press **`C`** while it's on screen (the slideshow pauses),
+3. The page opens on a **Tap to start** screen (browsers only play sound after a tap; edit its
+   text in `index.html`). The tap starts the song (from 00:12) and the photos together.
+4. The photos `data/photo-1.jpg` to `data/photo-7.jpg` are spread evenly across the song: each
+   gets an equal share of it, and the last photo plays out with the end of the song, then stays.
+   Each photo has its own eye and face positions. Add or remove photos in `portrait.js` and the
+   timing adjusts itself. If sound is blocked, photos change every `PORTRAIT_SLIDE_DURATION_MS`.
+5. To redo a photo's eye positions, press **`C`** while it's on screen (the photos and song pause),
    then click **the eye on the left of the screen**, **the eye on the right**, and
    **the bottom of the chin**.
 
@@ -86,7 +86,7 @@ In `animated-ascii.js` you can also change:
 |---|---|---|
 | `CHAR_SIZE` | `7.5` | Character height in px. Lower = more detail, higher = chunkier |
 | `RAMP` | `" .:-~=+*?!7%8@0"` | Characters from lightest to densest |
-| `REVEAL_SECONDS` | `3.4` | Length of the opening reveal |
+| `REVEAL_SECONDS` | `3.4` | Longest opening reveal; slideshow photos use a shorter one so each is clear for most of its time |
 
 ## Tips for the best result
 

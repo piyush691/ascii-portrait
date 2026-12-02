@@ -67,4 +67,5 @@ window.PORTRAIT_IMAGES = [
     face: { x: 0.418, y: 0.224, w: 0.193, h: 0.198 }
   }
 ];
+// Photos are spread evenly across the song; this is only used while there is no sound.
 window.PORTRAIT_SLIDE_DURATION_MS = 5000;
