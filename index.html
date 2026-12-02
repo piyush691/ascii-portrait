@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Animated ASCII Portrait</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
+  <div id="toast" hidden></div>
+  <!-- Start screen: browsers only play sound after a tap. Edit the two lines of text freely. -->
+  <button id="start" type="button">
+    <span class="play">▶ Tap to start</span>
+    <small>Turn your sound on 🔊</small>
+  </button>
+  <!-- "#t=12" starts the song at 00:12 (keep it in step with MUSIC_START_SECONDS). -->
+  <audio id="background-music"
+    src="Dilruba%20Dilnasheen%20-%20Rito%20Riba%20%5BEdit%20Audio.mp3#t=12"
+    preload="auto" hidden></audio>
+
+  <script src="portrait.js"></script>
+  <!-- Optional local photo + settings (created by tools/embed-photo.js). -->
+  <script src="my-portrait.js" onerror="this.remove()"></script>
+  <script src="animated-ascii.js"></script>
+</body>
+</html>
